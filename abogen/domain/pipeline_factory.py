@@ -19,13 +19,28 @@ from abogen.tts_plugin.utils import create_pipeline, is_plugin_registered
 
 
 def resolve_device(use_gpu: bool) -> str:
-    """Determine compute device from job and global config flags."""
+    """Determine compute device from job and global config flags.
+
+    ``gpu_backend`` in the user config pins the vendor explicitly
+    (``"cuda"``, ``"rocm"``, ``"cpu"``); ``"auto"`` and ``"dml"`` keep the
+    automatic pick, since DirectML is an ONNX path and not a torch device.
+    """
     from abogen.utils import load_config
 
     cfg = load_config()
     if use_gpu and cfg.get("use_gpu", True):
-        return select_device()
+        return select_device(str(cfg.get("gpu_backend", "auto") or "auto"))
     return "cpu"
+
+
+def _supertonic_backend(use_gpu: bool) -> str:
+    """ONNX backend for SuperTonic, honouring the user's GPU choice."""
+    from abogen.utils import load_config
+
+    cfg = load_config()
+    if not (use_gpu and cfg.get("use_gpu", True)):
+        return "cpu"
+    return str(cfg.get("gpu_backend", "auto") or "auto")
 
 
 def create_pipeline_for_job(
@@ -45,6 +60,11 @@ def create_pipeline_for_job(
         provider = "kokoro"
 
     if provider == "supertonic":
+        # SuperTonic is ONNX-only: the backend decides the execution provider,
+        # not a torch device.
+        from plugins.supertonic.pipeline import set_onnx_backend
+
+        set_onnx_backend(_supertonic_backend(use_gpu))
         return create_pipeline("supertonic", language=language)
 
     device = resolve_device(use_gpu)

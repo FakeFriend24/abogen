@@ -79,7 +79,13 @@ Segmentation decides *what* a segment is; batching only decides which segments
 share a GPU pass. It must never change segment boundaries, order or tokens.
 
 - `plugins/kokoro/batching.py` runs many segments per forward pass on CUDA.
-  Segments still come from the stock `KPipeline`. CPU/MPS use the stock model.
+  ROCm builds of torch reuse the CUDA API through the HIP ABI, so a Radeon
+  card batches on the same code path (`device.type == "cuda"`). Segments still
+  come from the stock `KPipeline`. CPU/MPS use the stock model.
+- Backend choice lives in `abogen/domain/device.py` (`detect_backend`,
+  `select_device`) and is pinned by the `gpu_backend` setting. A pinned
+  backend that is not installed falls back to CPU, never to another vendor's
+  GPU. ONNX engines (supertonic) take DirectML on Windows instead of ROCm.
 - Padding must not affect shorter items. Any layer with a bias (or a kernel
   wider than 1) makes padding non-zero, so clear it again before the next
   convolution. Check changes in float64: float32 phase drift hides such leaks.
@@ -102,4 +108,6 @@ share a GPU pass. It must never change segment boundaries, order or tokens.
   order, batch budget and out-of-memory handling.
 - `tests/test_speech_queue.py` — read-ahead order, background audio writer.
 - `tests/test_pyqt_progress.py` — bursts of progress updates don't nest.
+- `tests/test_device_backend.py` — backend detection (CUDA vs ROCm via HIP),
+  pinned-backend fallback to CPU, ONNX provider choice for DirectML.
 - Full suite: `python -m pytest tests/ -q` (expect 1755+ passing).

@@ -17,8 +17,8 @@ from typing import Callable
 _UI_CLEANUPS: list[Callable[[], None]] = []
 
 
-def flush_cuda() -> None:
-    """Run GC and release CUDA cache. Safe to call multiple times."""
+def flush_gpu() -> None:
+    """Run GC and release the GPU cache (CUDA or ROCm). Safe to call repeatedly."""
     gc.collect()
     # Skip entirely if torch was never imported — importing it here just to
     # check would add several seconds to shutdown with nothing to flush.
@@ -59,7 +59,7 @@ def register_ui_cleanup(fn: Callable[[], None]) -> None:
 def cleanup() -> None:
     """Run all application-level cleanups. Idempotent."""
     dispose_engines()
-    flush_cuda()
+    flush_gpu()
     _clear_global_voice_cache()
 
     for fn in _UI_CLEANUPS:
@@ -70,7 +70,12 @@ def cleanup() -> None:
     _UI_CLEANUPS.clear()
 
 
+# Backwards-compatible alias: the cache flush covers CUDA and ROCm alike.
+flush_cuda = flush_gpu
+
+
 __all__ = [
+    "flush_gpu",
     "flush_cuda",
     "dispose_engines",
     "register_ui_cleanup",

@@ -109,8 +109,8 @@ def run_conversion(
     finally:
         pool.dispose_all()
         voice_cache.clear()
-        from abogen.application.cleanup import flush_cuda
-        flush_cuda()
+        from abogen.application.cleanup import flush_gpu
+        flush_gpu()
 
 
 def _create_voice_resolver(

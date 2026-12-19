@@ -270,6 +270,15 @@
                 <span>Use GPU (when available)</span>
               </label>
             </div>
+            <div class="field">
+              <label for="gpu_backend">GPU backend</label>
+              <select id="gpu_backend" name="gpu_backend">
+                {% for backend in ['auto', 'cuda', 'rocm', 'dml', 'cpu'] %}
+                <option value="{{ backend }}" {% if settings.gpu_backend == backend %}selected{% endif %}>{{ backend }}</option>
+                {% endfor %}
+              </select>
+              <p class="hint">auto picks what is installed. cuda = NVIDIA, rocm = AMD (ROCm build of PyTorch), dml = DirectML for ONNX engines on Windows, cpu = no GPU.</p>
+            </div>
           </fieldset>
         </section>
 

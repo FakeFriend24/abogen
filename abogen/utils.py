@@ -540,36 +540,93 @@ def save_config(config):
 
 
 
-def get_gpu_acceleration(enabled):
+#: Backend names as shown in the UI. ``torch.cuda`` is also the HIP ABI, so a
+#: Radeon GPU reports "cuda" as device but "rocm" as backend.
+_GPU_BACKEND_LABELS = {"cuda": "CUDA", "rocm": "ROCm", "mps": "MPS", "dml": "DirectML"}
+
+
+def _has_directml() -> bool:
+    """True when the DirectML build of ONNX Runtime is installed."""
+    try:
+        import onnxruntime as ort  # type: ignore[import-not-found]
+        return "DmlExecutionProvider" in ort.get_available_providers()
+    except Exception:
+        return False
+
+
+def get_gpu_acceleration(enabled, backend="auto"):
+    """Describe whether GPU inference is usable, for the UI status line.
+
+    Returns ``(message, use_gpu)``. AMD GPUs on Windows run through ROCm
+    (PyTorch's HIP build) or DirectML (ONNX engines only), so the message
+    names the backend instead of claiming CUDA is missing. ``backend`` pins
+    the vendor; an unavailable one reports ``False`` rather than silently
+    running on another vendor's GPU.
+    """
     try:
         import torch  # type: ignore[import-not-found]
-        from torch.cuda import is_available as cuda_available  # type: ignore[import-not-found]
+        from abogen.domain.device import detect_backend, gpu_device_name
+
+        detected = detect_backend()
+        backend = str(backend or "auto")
+        if backend in ("cuda", "rocm", "mps", "cpu") and backend != detected and backend != "auto":
+            label = _GPU_BACKEND_LABELS.get(backend, backend.upper())
+            found = _GPU_BACKEND_LABELS.get(detected, "no GPU")
+            return (
+                f"{label} GPU backend requested, but {found} is available. Using CPU.",
+                False,
+            )
+
+        backend = detected if backend == "auto" else backend
+        label = _GPU_BACKEND_LABELS.get(backend, "GPU")
+        device = gpu_device_name()
+        suffix = f" ({device})" if device else ""
+
+        if backend == "dml":
+            # DirectML is an ONNX Runtime path; torch engines cannot use it.
+            if _has_directml():
+                return (
+                    "DirectML backend available (ONNX engines such as SuperTonic). "
+                    "Kokoro runs on the GPU only with CUDA or ROCm.",
+                    False,
+                )
+            return (
+                "DirectML is not installed. Using CPU. "
+                "Install the DirectML build (abogen[dml]) for GPU inference on Windows.",
+                False,
+            )
 
         if not enabled:
-            return "GPU available but using CPU.", False
+            return (
+                f"{label} GPU available but using CPU.{suffix}"
+                if backend != "cpu"
+                else "No GPU detected. Using CPU.",
+                False,
+            )
 
         # Check for Apple Silicon MPS
         if platform.system() == "Darwin" and platform.processor() == "arm":
-            if torch.backends.mps.is_available():
+            if backend == "mps":
                 return "MPS GPU available and enabled.", True
-            else:
-                return "MPS GPU not available on Apple Silicon. Using CPU.", False
+            return "MPS GPU not available on Apple Silicon. Using CPU.", False
 
-        # Check for CUDA
-        if cuda_available():
-            return "CUDA GPU available and enabled.", True
+        if backend in ("cuda", "rocm"):
+            return f"{label} GPU available and enabled.{suffix}", True
 
-        # Gather CUDA diagnostic info if not available
+        # Gather diagnostic info for the UI / troubleshooting FAQ.
         try:
-            cuda_devices = torch.cuda.device_count()
-            cuda_error = (
+            devices = torch.cuda.device_count()
+            gpu_error = (
                 torch.cuda.get_device_name(0)
-                if cuda_devices > 0
+                if devices > 0
                 else "No devices found"
             )
         except Exception as e:
-            cuda_error = str(e)
-        return f"CUDA GPU is not available. Using CPU. ({cuda_error})", False
+            gpu_error = str(e)
+        return (
+            f"No GPU backend available. Using CPU. ({gpu_error})",
+            False,
+        )
     except Exception as e:
         return f"Error checking GPU: {e}", False
 

@@ -972,6 +972,7 @@ class abogen(QWidget):
         self.selected_format = self.config.get("selected_format", _d["selected_format"])
         self.separate_chapters_format = self.config.get("separate_chapters_format", _d["separate_chapters_format"])
         self.use_gpu = self.config.get("use_gpu", _d["use_gpu"])
+        self.gpu_backend = str(self.config.get("gpu_backend", "auto"))
         self.replace_single_newlines = self.config.get("replace_single_newlines", _d.get("replace_single_newlines", True))
         self.use_silent_gaps = self.config.get("use_silent_gaps", _d["use_silent_gaps"])
         self.subtitle_speed_method = self.config.get("subtitle_speed_method", _d["subtitle_speed_method"])
@@ -1422,6 +1423,18 @@ class abogen(QWidget):
         self.gpu_checkbox.stateChanged.connect(self.on_gpu_setting_changed)
         gpu_checkbox_layout.addWidget(self.gpu_checkbox)
         gpu_layout.addLayout(gpu_checkbox_layout)
+
+        # Which vendor stack to run inference on when a GPU is present.
+        self.gpu_backend_combo = QComboBox(self)
+        self.gpu_backend_combo.addItems(["auto", "cuda", "rocm", "dml", "cpu"])
+        self.gpu_backend_combo.setCurrentText(self.gpu_backend)
+        self.gpu_backend_combo.setToolTip(
+            "auto picks the installed backend. cuda = NVIDIA, rocm = AMD "
+            "(ROCm build of PyTorch), dml = DirectML for ONNX engines such as "
+            "SuperTonic on Windows, cpu = no GPU."
+        )
+        self.gpu_backend_combo.currentTextChanged.connect(self.on_gpu_backend_changed)
+        gpu_layout.addWidget(self.gpu_backend_combo)
 
         # Set initial enabled state for subtitle format combo
         if self.subtitle_mode == "Disabled":
@@ -2445,8 +2458,10 @@ class abogen(QWidget):
         # Run GPU acceleration and module loading in a background thread
         def gpu_and_load():
             self.update_log("Checking GPU acceleration...")
-            # Pass the use_gpu setting from the checkbox
-            gpu_msg, gpu_ok = get_gpu_acceleration(self.gpu_checkbox.isChecked())
+            # Pass the use_gpu setting from the checkbox and the backend choice
+            gpu_msg, gpu_ok = get_gpu_acceleration(
+                self.gpu_checkbox.isChecked(), self.gpu_backend
+            )
             # Store gpu_ok status to use when creating the conversion thread
             self.gpu_ok = gpu_ok
             self.update_log((gpu_msg, gpu_ok))
@@ -2938,7 +2953,7 @@ class abogen(QWidget):
             voice = self.selected_voice
 
         # use same gpu/cpu logic as in conversion
-        gpu_msg, gpu_ok = get_gpu_acceleration(self.use_gpu)
+        gpu_msg, gpu_ok = get_gpu_acceleration(self.use_gpu, self.gpu_backend)
 
         self.preview_thread = VoicePreviewThread(
             backend, lang, voice, speed, gpu_ok
@@ -3158,6 +3173,14 @@ class abogen(QWidget):
         self.use_gpu = state == Qt.CheckState.Checked.value
         self.config["use_gpu"] = self.use_gpu
         save_config(self.config)
+
+    def on_gpu_backend_changed(self, backend):
+        """Pin the vendor stack; re-report what is actually available."""
+        self.gpu_backend = backend or "auto"
+        self.config["gpu_backend"] = self.gpu_backend
+        save_config(self.config)
+        msg, ok = get_gpu_acceleration(self.use_gpu, self.gpu_backend)
+        self.update_log((msg, ok))
 
     def on_word_sub_changed(self, text):
         """Handle word substitution dropdown change."""

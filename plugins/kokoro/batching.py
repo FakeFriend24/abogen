@@ -347,6 +347,11 @@ class BatchedPipeline:
     def create(cls, pipeline: Any) -> BatchedPipeline | None:
         """Wrap *pipeline*, or return None if it can't or shouldn't be batched."""
         model = getattr(pipeline, "model", None)
+        # ``device.type == "cuda"`` covers NVIDIA CUDA *and* AMD ROCm: ROCm
+        # builds of torch reuse the CUDA API through the HIP ABI, so a Radeon
+        # GPU batches here exactly like a GeForce card. AMD documents batch
+        # size 1 as officially supported, which is why the budget below (and
+        # the OOM shrink in stream()) is what makes larger batches safe.
         if model is None or not supports_batching(model) or model.device.type != "cuda":
             return None
         return cls(pipeline)

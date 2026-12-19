@@ -303,16 +303,58 @@ if "%MISAKI_LANG%" NEQ "en" (
     )
 )
 
-:: Check for NVIDIA GPU via is_nvidia()
-for /f %%i in ('%PYTHON_CONSOLE_PATH% -c "from abogen.is_nvidia import check; print(check())"') do set IS_NVIDIA=%%i
+:: Detect the GPU vendor: nvidia, amd, apple or cpu
+for /f %%i in ('%PYTHON_CONSOLE_PATH% -c "from abogen.gpu_backend import detect_gpu_vendor; print(detect_gpu_vendor())" 2^>nul') do set GPU_VENDOR=%%i
+if not defined GPU_VENDOR (
+    :: Older abogen builds without vendor detection: keep the NVIDIA check.
+    for /f %%i in ('%PYTHON_CONSOLE_PATH% -c "from abogen.is_nvidia import check; print(check())"') do set IS_NVIDIA=%%i
+    if /I "!IS_NVIDIA!"=="true" (set GPU_VENDOR=nvidia) else (set GPU_VENDOR=cpu)
+)
 
-:: Check if torch is installed with CUDA support
 echo.
-echo Checking CUDA availability...
-if /I "%IS_NVIDIA%"=="true" (
+echo GPU vendor detected: !GPU_VENDOR!
+
+if /I "!GPU_VENDOR!"=="amd" (
+    echo.
+    echo AMD GPU detected. PyTorch on AMD needs the ROCm build from
+    echo https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/ , which is built for
+    echo Python 3.12 only. AMD requires Windows 11 22H2 or later, and it validated
+    echo graphics driver 26.2.2 for this ROCm release; later drivers are not listed
+    echo as supported. Supported Radeon cards are RDNA3 and RDNA4 (RX 7000/9000).
+    echo Details: https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html
+    echo.
+    choice /C YN /M "Install the ROCm build of PyTorch (Y) or stay on CPU (N)"
+    if errorlevel 2 (
+        echo Skipping ROCm installation. abogen will run on CPU.
+    ) else (
+        for /f %%i in ('%PYTHON_CONSOLE_PATH% -c "import sys; print(sys.version_info.minor)"') do set PY_MINOR=%%i
+        if not "!PY_MINOR!"=="12" (
+            echo The ROCm wheels are built for Python 3.12, but this install uses 3.!PY_MINOR!.
+            echo Staying on CPU. Reinstall with embedded Python 3.12 to use the AMD GPU.
+        ) else (
+            echo Installing PyTorch 2.9.1 with ROCm 7.2.1 support...
+            %PYTHON_CONSOLE_PATH% -m uv pip install --system https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1+rocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1+rocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1+rocm7.2.1-cp312-cp312-win_amd64.whl
+            if errorlevel 1 (
+                echo Failed to install the ROCm wheels. abogen still runs on CPU.
+            ) else (
+                echo ROCm PyTorch installed. Choose the rocm GPU backend in Settings.
+            )
+            :: SuperTonic runs on ONNX Runtime, which uses DirectML on Windows GPUs.
+            :: The DirectML build ships the same onnxruntime module, so it replaces
+            :: the plain package instead of both living in one environment.
+            %PYTHON_CONSOLE_PATH% -m uv pip uninstall --system onnxruntime >nul 2>&1
+            %PYTHON_CONSOLE_PATH% -m uv pip install --system onnxruntime-directml>=1.24.0
+            if errorlevel 1 (
+                echo Failed to install DirectML. SuperTonic will run on CPU.
+            )
+        )
+    )
+) else if /I "!GPU_VENDOR!"=="nvidia" (
+    echo.
+    echo Checking CUDA availability...
     for /f %%i in ('%PYTHON_CONSOLE_PATH% %PROJECTFOLDER%\check_cuda.py') do set cuda_available=%%i
 
-    if "%cuda_available%"=="False" (
+    if "!cuda_available!"=="False" (
         echo "Installing PyTorch with CUDA (12.8) support..."
         :: We need to use an older version of PyTorch (2.8.0) until this issue is fixed: https://github.com/pytorch/pytorch/issues/166628
         :: Solution mentioned by @mazenemam19 in #99:
@@ -328,9 +370,7 @@ if /I "%IS_NVIDIA%"=="true" (
     )
 ) else (
     echo.
-    echo Unable to detect an NVIDIA GPU in your system.
-    echo.
-    echo Do you want to install PyTorch anyway?
+    echo Unable to detect a GPU with supported acceleration in your system.
     echo.
     echo If you DO have an NVIDIA GPU, please press Y.
     echo If you DO NOT have an NVIDIA GPU, please press N.

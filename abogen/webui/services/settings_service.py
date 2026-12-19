@@ -27,6 +27,8 @@ def apply_form_to_settings(current: dict, form: Mapping[str, Any]) -> dict:
         coerce_bool,
         coerce_int,
         DEFAULT_ANALYSIS_THRESHOLD,
+        normalize_setting_value,
+        settings_defaults,
         _NORMALIZATION_BOOLEAN_KEYS,
         _NORMALIZATION_STRING_KEYS,
         stored_integration_config,
@@ -52,6 +54,13 @@ def apply_form_to_settings(current: dict, form: Mapping[str, Any]) -> dict:
 
     current["replace_single_newlines"] = coerce_bool(form.get("replace_single_newlines"), False)
     current["use_gpu"] = coerce_bool(form.get("use_gpu"), False)
+    gpu_backend = form.get("gpu_backend")
+    if gpu_backend:
+        # Only updated when the form actually sends it, so unrelated saves
+        # keep the stored backend.
+        current["gpu_backend"] = normalize_setting_value(
+            "gpu_backend", gpu_backend, settings_defaults()
+        )
     current["save_chapters_separately"] = coerce_bool(form.get("save_chapters_separately"), False)
     current["merge_chapters_at_end"] = coerce_bool(form.get("merge_chapters_at_end"), True)
     current["save_as_project"] = coerce_bool(form.get("save_as_project"), False)

@@ -117,7 +117,9 @@ Engine initialization settings only. No resource references.
 
 ```
 EngineConfig:
-  device: string    # "cpu", "cuda:0", etc.
+  device: string    # "cpu", "cuda:0", "mps". ROCm builds of torch reuse the
+                    # CUDA API, so an AMD GPU also selects "cuda:N"; the
+                    # backend (cuda vs rocm) is reported by abogen.domain.device.
   # Engine-specific settings (if any)
   # Unknown keys are ignored (no error)
 ```
@@ -305,7 +307,9 @@ RequirementManifest:
 ```
 GpuRequirement:
   required: boolean
-  type: string (optional)
+  type: string (optional)   # "cuda" covers CUDA and ROCm/HIP (same torch API);
+                            # "dml" is DirectML, available only to ONNX engines
+                            # such as supertonic on Windows
   memory: number (optional)
 ```
 

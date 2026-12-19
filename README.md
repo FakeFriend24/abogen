@@ -30,7 +30,7 @@ Go to [espeak-ng latest release](https://github.com/espeak-ng/espeak-ng/releases
 2. Extract the ZIP file
 3. Run `WINDOWS_INSTALL.bat` by double-clicking it
 
-This method handles everything automatically - installing all dependencies including CUDA in a self-contained environment without requiring a separate Python installation. (You still need to install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases/latest).)
+This method handles everything automatically - installing all dependencies including CUDA or ROCm in a self-contained environment without requiring a separate Python installation. (You still need to install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases/latest).)
 
 > [!NOTE]
 > You don't need to install Python separately. The script will install Python automatically.
@@ -48,9 +48,23 @@ uv tool install --python 3.12 abogen[cuda126] --extra-index-url https://download
 # For NVIDIA GPUs (CUDA 13.0) - Newer drivers
 uv tool install --python 3.12 abogen[cuda130] --extra-index-url https://download.pytorch.org/whl/cu130 --index-strategy unsafe-best-match
 
-# For AMD GPUs or without GPU - If you have AMD GPU, you need to use Linux for GPU acceleration, because ROCm is not available on Windows.
+# For AMD GPUs on Windows - use a virtual environment, not uv tool:
+# Kokoro needs the ROCm build of PyTorch, which AMD ships only for Python 3.12.
+uv venv --python 3.12
+uv pip install https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
+# SuperTonic runs on ONNX Runtime, whose GPU path on Windows is DirectML.
+uv pip install "abogen[dml]"
+
+# Without GPU
 uv tool install --python 3.12 abogen
 ```
+
+> [!NOTE]
+> AMD GPU acceleration on Windows needs Windows 11 22H2 or later and the AMD
+> graphics driver **26.2.2**, which is the version AMD validated for ROCm
+> 7.2.1. RDNA3 (RX 7000) and RDNA4 (RX 9000) cards are supported; RDNA2 and
+> older are not. See [system requirements](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html).
+> `WINDOWS_INSTALL.bat` detects the GPU vendor and installs the right PyTorch for you.
 
 <details>
 <summary><b>Alternative: Install using pip (click to expand)</b></summary>
@@ -65,8 +79,9 @@ venv\Scripts\activate
 # We need to use an older version of PyTorch (2.8.0) until this issue is fixed: https://github.com/pytorch/pytorch/issues/166628
 pip install torch==2.8.0+cu128 torchvision==0.23.0+cu128 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
 
-# For AMD GPUs:
-# Not supported yet, because ROCm is not available on Windows. Use Linux if you have AMD GPU.
+# For AMD GPUs on Windows: ROCm build of PyTorch (Python 3.12 only).
+# Install the wheels BEFORE abogen so the CPU build is not pulled in.
+pip install https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
 
 # Install abogen
 pip install abogen
@@ -586,7 +601,9 @@ This will start Abogen in command-line mode and display detailed error messages.
 <a name="cuda-warning">How to fix "CUDA GPU is not available. Using CPU" warning?</a>
 </b></summary>
 
-> This message means PyTorch could not use your GPU and has fallen back to the CPU. On Windows, Abogen only supports NVIDIA GPUs with CUDA. AMD GPUs are not supported on Windows (they are only supported on Linux with ROCm). Abogen will still work on the CPU, but processing will be slower compared to a supported GPU.
+> This message means PyTorch could not use your GPU and has fallen back to the CPU. NVIDIA GPUs need CUDA; AMD GPUs on Windows need the ROCm build of PyTorch from [AMD's wheel index](https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/), which is built for Python 3.12 and requires Windows 11 22H2 or later plus graphics driver 26.2.2. Abogen will still work on the CPU, but processing will be slower compared to a supported GPU.
+>
+> The status line names the backend it found (CUDA, ROCm, MPS, DirectML), so an AMD card no longer reads as "no CUDA". Choose the backend in Settings (`gpu_backend`): `auto` picks what is installed, and a pinned backend that is missing falls back to CPU instead of running on another vendor's card.
 >
 > If you have a compatible NVIDIA GPU on Windows and still see this warning:
 > Open your terminal in the Abogen folder (the folder that contains `python_embedded`) and type:
@@ -599,7 +616,13 @@ This will start Abogen in command-line mode and display detailed error messages.
 > python_embedded\python.exe -m pip install --force-reinstall torch==2.8.0+cu126 torchvision==0.23.0+cu126 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu126
 > ```
 > 
-> If you have an AMD GPU, you need to use Linux and follow the Linux/ROCm [instructions](#linux). If you want to keep running on CPU, no action is required, but performance will just be reduced. See [#32](https://github.com/denizsafak/abogen/issues/32) for more details.
+> If you have an AMD GPU on Windows, install the ROCm wheels into the Abogen environment (Python 3.12 only) and set the GPU backend to `rocm`:
+> ```bash
+> python_embedded\python.exe -m pip install https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
+> ```
+> SuperTonic is an ONNX Runtime engine and does not use ROCm: its GPU path on Windows is DirectML, installed with `python_embedded\python.exe -m pip install onnxruntime-directml` (it replaces the plain `onnxruntime` package).
+>
+> On Linux, keep using the ROCm nightly [instructions](#linux). See [#32](https://github.com/denizsafak/abogen/issues/32) for details.
 >
 > If you used `uv` to install Abogen, you can uninstall and try reinstalling with another CUDA version:
 > ```bash

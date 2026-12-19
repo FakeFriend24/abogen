@@ -223,6 +223,10 @@ SETTINGS_REGISTRY: list[Setting] = [
     # ── GPU / performance ────────────────────────────────────────
     Setting("use_gpu", bool, True,
             description="Use GPU acceleration"),
+    Setting("gpu_backend", str, "auto",
+            valid_values=("auto", "cuda", "rocm", "dml", "cpu"),
+            description="GPU backend: auto, cuda (NVIDIA), rocm (AMD), "
+                        "dml (DirectML, ONNX engines on Windows), cpu"),
 
     # ── Text processing ──────────────────────────────────────────
     Setting("replace_single_newlines", bool, False,

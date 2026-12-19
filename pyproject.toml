@@ -124,6 +124,13 @@ cuda = ["torch"]
 cuda130 = ["torch"]
 # AMD GPU (Linux) (ROCm 6.4)             # uv tool install abogen[rocm]
 rocm = ["torch", "pytorch-triton-rocm"]
+# AMD GPU (Windows 11) (ROCm 7.2.1)      # uv tool install abogen[rocm-win]
+# AMD's Windows wheels are built for Python 3.12 only, and need graphics
+# driver 26.2.2 or newer. See docs/getting-started.md.
+rocm-win = ["torch", "torchaudio", "torchvision"]
+# GPU inference for ONNX engines via DirectML (Windows; AMD, Intel, NVIDIA)
+# Installs instead of plain onnxruntime — both provide the same module.
+dml = ["onnxruntime-directml>=1.24.0"]
 # Development dependencies               # uv tool install abogen[dev]
 dev = ["build", "pytest"]
 
@@ -141,6 +148,10 @@ torch = [
   # ROCm 6.4 Nightly (AMD)
   { index = "pytorch-rocm-64-nightly", marker = "extra == 'rocm'" },
 
+  # ROCm 7.2.1 for Windows (AMD). repo.radeon.com serves these wheels as a
+  # plain file listing, so they are referenced by URL rather than as an index.
+  { url = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl", marker = "extra == 'rocm-win'" },
+
   # CUDA 13.0 (NVIDIA)
   { index = "pytorch-cuda-130", marker = "extra == 'cuda130' and extra != 'rocm'" },
 
@@ -155,6 +166,16 @@ torch = [
 
 pytorch-triton-rocm = [
   { index = "pytorch-rocm-64-nightly", marker = "extra == 'rocm'" },
+]
+
+# --- AMD WINDOWS TORCH COMPANIONS ---
+
+torchaudio = [
+  { url = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchaudio-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl", marker = "extra == 'rocm-win'" },
+]
+
+torchvision = [
+  { url = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torchvision-0.24.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl", marker = "extra == 'rocm-win'" },
 ]
 
 # --- INDEX DEFINITIONS ---

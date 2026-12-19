@@ -120,24 +120,69 @@ def _remove_unsupported_characters(text: str, unsupported: Iterable[str]) -> str
     return result
 
 
+#: GPU backend requested by the app layer (``set_onnx_backend``), or None for auto.
+_ONNX_BACKEND_REQUEST: str | None = None
+
+#: Preferred providers per requested backend, best first.
+_PREFERRED_PROVIDERS = {
+    "cuda": ["CUDAExecutionProvider"],
+    "dml": ["DmlExecutionProvider"],
+    # ONNX Runtime dropped its ROCm execution provider in 1.23, so a ROCm
+    # request can only land on CPU here.
+    "rocm": ["ROCmExecutionProvider"],
+    "cpu": [],
+    "auto": ["CUDAExecutionProvider", "DmlExecutionProvider"],
+}
+
+
+def set_onnx_backend(backend: str) -> None:
+    """Remember the GPU backend the app asked for (auto/cuda/rocm/dml/cpu)."""
+    global _ONNX_BACKEND_REQUEST
+    _ONNX_BACKEND_REQUEST = backend
+
+
+def _onnx_providers(backend: str) -> list[str]:
+    """Provider list for ``backend``, filtered to what ONNX Runtime offers.
+
+    DirectML is the GPU path for AMD (and Intel/NVIDIA) cards on Windows;
+    plain ``onnxruntime`` does not ship it, only ``onnxruntime-directml`` does.
+    CPU is always appended so an unavailable provider degrades instead of
+    failing.
+    """
+    import onnxruntime as ort
+
+    available = ort.get_available_providers()
+    preferred = _PREFERRED_PROVIDERS.get(backend, _PREFERRED_PROVIDERS["auto"])
+    providers = [p for p in preferred if p in available]
+    providers.append("CPUExecutionProvider")
+    return providers
+
+
 def _configure_supertonic_gpu() -> None:
     """Patch supertonic's config to enable GPU acceleration if available."""
+    backend = _ONNX_BACKEND_REQUEST or "auto"
     try:
         import onnxruntime as ort
 
-        available = ort.get_available_providers()
-
-        providers = []
-        if "CUDAExecutionProvider" in available:
-            providers.append("CUDAExecutionProvider")
-        providers.append("CPUExecutionProvider")
+        providers = _onnx_providers(backend)
 
         import supertonic.config as supertonic_config
         import supertonic.loader as supertonic_loader
 
         supertonic_config.DEFAULT_ONNX_PROVIDERS = providers
         supertonic_loader.DEFAULT_ONNX_PROVIDERS = providers
-        logger.info("Supertonic ONNX providers configured: %s", providers)
+        logger.info("Supertonic ONNX providers configured: %s (backend=%s)", providers, backend)
+
+        if backend == "rocm" and "ROCmExecutionProvider" not in ort.get_available_providers():
+            logger.info(
+                "ONNX Runtime has no ROCm provider (removed in 1.23); SuperTonic runs on CPU. "
+                "Install onnxruntime-directml for GPU inference on AMD cards."
+            )
+        elif backend in ("auto", "dml") and "DmlExecutionProvider" not in providers:
+            logger.info(
+                "No GPU ONNX provider available; SuperTonic runs on CPU. "
+                "Install the DirectML build (abogen[dml]) on Windows for AMD GPUs."
+            )
     except Exception as exc:
         logger.warning("Could not configure supertonic GPU providers: %s", exc)
 
